@@ -474,6 +474,7 @@ enum = fmap toEither parseVarInt
 -- @int64@, @sint32@, @sint64@, @uint32@, @uint64@ or enumerations).
 packedVarints :: Integral a => Parser RawPrimitive [a]
 packedVarints = fmap (fmap fromIntegral) (runGetPacked (many getBase128Varint))
+{-# INLINABLE packedVarints #-}
 
 getBase128Varint :: Get Word64
 getBase128Varint = loop 0 0
@@ -481,7 +482,7 @@ getBase128Varint = loop 0 0
     loop !i !w64 = do
         w8 <- getWord8
         if base128Terminal w8
-            then return $ combine i w64 w8
+            then return $! combine i w64 w8
             else loop (i + 1) (combine i w64 w8)
     base128Terminal w8 = (not . (`testBit` 7)) $ w8
     combine i w64 w8 = (w64 .|.

@@ -9,6 +9,7 @@ module Main where
 
 import qualified Data.ByteString               as B
 import qualified Data.ByteString.Lazy          as BL
+import qualified Data.IntMap as IM
 import qualified Proto3.Wire.Decode as De
 import qualified Proto3.Wire.Encode as En
 import Proto3.Wire
@@ -18,7 +19,7 @@ import Control.Monad (forM)
 import Data.Word
 import Data.IORef
 
-import Criterion (bench)
+import Criterion (bench, bgroup, nf)
 import qualified Criterion as C
 import Criterion.Main (defaultMain)
 
@@ -53,6 +54,9 @@ intRoseParser :: De.Parser De.RawMessage (Rose Word64)
 intRoseParser = liftA2 (Rose @Word64)
   (De.at (De.one De.fixed64 0) (FieldNumber 0))
   (De.at (De.repeated (De.embedded' intRoseParser)) (FieldNumber 1))
+
+varintsParser :: De.Parser De.RawPrimitive [Word64]
+varintsParser = De.packedVarints
 
 detRandom :: [Word64]
 detRandom = concat . replicate 10 $
@@ -167,8 +171,32 @@ decode p = pure . fmap sum . toMaybe . De.parse p
 unwrap :: (Functor m, Foldable f) => m (f a) -> m a
 unwrap = fmap (foldr1 const)
 
+mkPackeds :: Word64 -> B.ByteString
+mkPackeds mul = BL.toStrict . En.toLazyByteString . En.packedVarints  (FieldNumber 1) $ map (*mul) detRandom
+
+
 main :: IO ()
 main =
   defaultMain
     [ bench "Parse int tree" $ C.perRunEnv mkTree (unwrap . decode intTreeParser)
-    , bench "Parse int rose tree" $ C.perRunEnv mkRose (unwrap . decode intRoseParser)]
+      , bench "Parse int rose tree" $ C.perRunEnv mkRose (unwrap . decode intRoseParser)
+      , bgroup "packedVarints"
+        [ bench "base" $ nf f (mkPackeds 1)
+        , bench "*128" $ nf f (mkPackeds 128)
+        , bench "*128^2" $ nf f (mkPackeds (128^2))
+        , bench "*128^3" $ nf f (mkPackeds (128^3))
+        , bench "*128^4" $ nf f (mkPackeds (128^4))
+        , bench "*128^5" $ nf f (mkPackeds (128^5))
+        , bench "*128^6" $ nf f (mkPackeds (128^6))
+        , bench "*128^7" $ nf f (mkPackeds (128^7))
+        , bench "*128^8" $ nf f (mkPackeds (128^8))
+        ]
+    ]
+  where
+    f bs = case De.decodeWire bs of
+            Left _ -> error "should decode"
+            Right [(_, pf)] -> case De.runParser varintsParser pf of
+                Left _ -> error "parse error"
+                Right a -> a
+            Right _ -> error "didn't decode to expected"
+
