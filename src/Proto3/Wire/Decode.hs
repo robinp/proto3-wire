@@ -476,21 +476,41 @@ packedVarints :: Integral a => Parser RawPrimitive [a]
 packedVarints = fmap (fmap fromIntegral) (runGetPacked (many getBase128Varint))
 {-# INLINABLE packedVarints #-}
 
+-- | See also 'takeVarInt'.
 getBase128Varint :: Get Word64
-getBase128Varint = loop 0 0
+getBase128Varint = do
+    w1 <- getWord8
+    if base128Terminal w1 then return $! fromIntegral w1 else do
+      let !val1 = fromIntegral (w1 `clearBit` 7)
+      w2 <- getWord8
+      if base128Terminal w2 then return $! (val1 .|. (fromIntegral w2 `shiftL` 7)) else do
+        let !val2 = (val1 .|. (fromIntegral (w2 `clearBit` 7) `shiftL` 7))
+        w3 <- getWord8
+        if base128Terminal w3 then return $! (val2 .|. (fromIntegral w3 `shiftL` 14)) else do
+          let !val3 = (val2 .|. (fromIntegral (w3 `clearBit` 7) `shiftL` 14))
+          w4 <- getWord8
+          if base128Terminal w4 then return $! (val3 .|. (fromIntegral w4 `shiftL` 21)) else do
+            let !val4 = (val3 .|. (fromIntegral (w4 `clearBit` 7) `shiftL` 21))
+            w5 <- getWord8
+            if base128Terminal w5 then return $! (val4 .|. (fromIntegral w5 `shiftL` 28)) else do
+              let !val5 = (val4 .|. (fromIntegral (w5 `clearBit` 7) `shiftL` 28))
+              w6 <- getWord8
+              if base128Terminal w6 then return $! (val5 .|. (fromIntegral w6 `shiftL` 35)) else do
+                let !val6 = (val5 .|. (fromIntegral (w6 `clearBit` 7) `shiftL` 35))
+                w7 <- getWord8
+                if base128Terminal w7 then return $! (val6 .|. (fromIntegral w7 `shiftL` 42)) else do
+                  let !val7 = (val6 .|. (fromIntegral (w7 `clearBit` 7) `shiftL` 42))
+                  w8 <- getWord8
+                  if base128Terminal w8 then return $! (val7 .|. (fromIntegral w8 `shiftL` 49)) else do
+                    let !val8 = (val7 .|. (fromIntegral (w8 `clearBit` 7) `shiftL` 49))
+                    w9 <- getWord8
+                    if base128Terminal w9 then return $! (val8 .|. (fromIntegral w9 `shiftL` 56)) else do
+                      let !val9 = (val8 .|. (fromIntegral (w9 `clearBit` 7) `shiftL` 56))
+                      w10 <- getWord8
+                      -- Must be the last.
+                      return $! (val9 .|. (fromIntegral w10 `shiftL` 63))
   where
-    loop !i !w64 = do
-        w8 <- getWord8
-        if base128Terminal w8
-            then return $! combine i w64 w8
-            else loop (i + 1) (combine i w64 w8)
     base128Terminal w8 = (not . (`testBit` 7)) $ w8
-    combine i w64 w8 = (w64 .|.
-                            (fromIntegral (w8 `clearBit` 7)
-                             `shiftL`
-                             (i * 7)))
-
-
 
 -- | Parse a packed collection of @float@ values.
 packedFloats :: Parser RawPrimitive [Float]
